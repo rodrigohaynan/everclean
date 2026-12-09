@@ -15,6 +15,11 @@ const number=v=>{
   return Number.isFinite(n)?Math.max(0,Math.round(n*1000)/1000):null;
 };
 const fail=(msg,status=500)=>Object.assign(new Error(msg),{status});
+const PRICES='integrations/bling/price-diff';
+const price=v=>{
+  const n=Number(v);
+  return Number.isFinite(n)&&n>0?Math.round(n*100)/100:null;
+};
 
 async function fetchBling(path,token){
   const response=await fetch(API+path,{
@@ -44,7 +49,7 @@ export async function setStockSyncEnabled(enabled){
 }
 
 async function loadProductIndex(token){
-  const byId=new Map(),skuCount=new Map();
+  const byId=new Map(),skuCount=new Map(),priceById=new Map();
   for(let page=1;page<=MAX_PAGES;page++){
     await sleep(PAUSE);
     const batch=await fetchBling('/produtos?pagina='+page+'&limite=100&criterio=1',token);
@@ -52,9 +57,11 @@ async function loadProductIndex(token){
       const id=String(product?.id||'');
       const code=sku(product?.codigo);
       if(id)byId.set(id,code);
+      const value=price(product?.preco);
+      if(id&&value!==null)priceById.set(id,value);
       if(code)skuCount.set(code,(skuCount.get(code)||0)+1);
     }
-    if(batch.length<100)return {byId,skuCount};
+    if(batch.length<100)return {byId,skuCount,priceById};
   }
   throw fail('A lista de produtos do Bling excedeu o limite seguro desta rotina; sincronização não aplicada.');
 }
@@ -93,7 +100,7 @@ export async function runBlingStockSync({source='scheduled'}={}){
     }
     const token=await blingAccessToken();
     if(!token)throw fail('Bling não conectado. Autorize o aplicativo.',401);
-    const {byId,skuCount}=await loadProductIndex(token);
+    const {byId,skuCount,priceById}=await loadProductIndex(token);
     scanned=byId.size;
     const localSkuCount=new Map(),localIdCount=new Map();
     current.forEach(p=>{
@@ -139,7 +146,16 @@ export async function runBlingStockSync({source='scheduled'}={}){
       });
       return updated?next:undefined;
     });
-    const record={...mark,last_result:'success',last_success_at:now,
+    // Preços: só compara. Aplicar é uma decisão do admin (applyBlingPrices).
+    const latestProducts=(await readProducts())||[];
+    const diffs=latestProducts.filter(p=>verifiedIds.has(String(p.id))&&
+      priceById.has(String(p.bling_product_id))&&
+      Math.abs((Number(p.base_price)||0)-priceById.get(String(p.bling_product_id)))>=0.005)
+      .map(p=>({id:String(p.id),sku:String(p.sku||''),name:String(p.name||'').slice(0,90),
+        catalog:Number(p.base_price)||0,bling:priceById.get(String(p.bling_product_id))}))
+      .sort((a,b)=>Math.abs(b.bling-b.catalog)-Math.abs(a.bling-a.catalog));
+    await setJson(PRICES,{checked_at:now,items:diffs});
+    const record={...mark,last_result:'success',last_success_at:now,price_diff_count:diffs.length,
       checked_bling_products:scanned,linked_count:linked,updated_count:updated,
       changed_count:changed,skipped_count:unmatched+missing+(eligible.length-missing-updated),
       missing_stock_count:missing,last_error:null,duration_ms:Date.now()-start};
@@ -155,4 +171,36 @@ export async function runBlingStockSync({source='scheduled'}={}){
     console.error('Ever Clean stock sync error',{source,reason});
     return {ok:false,...record,message:reason};
   }
+}
+
+export async function getPriceDiff(){
+  return (await getJson(PRICES,null))||{checked_at:null,items:[]};
+}
+
+// Aplica o preço do Bling aos produtos escolhidos. Só troca onde o preço do
+// catálogo ainda é o mesmo da última conferência: um preço editado no admin
+// depois disso é preservado.
+export async function applyBlingPrices(ids){
+  const wanted=new Set((Array.isArray(ids)?ids:[]).map(String));
+  const diff=await getPriceDiff();
+  const byId=new Map((diff.items||[]).filter(i=>wanted.has(i.id)).map(i=>[i.id,i]));
+  if(!byId.size)return {ok:false,message:'Nenhum preço selecionado para atualizar.'};
+  let applied=0,kept=0;
+  const now=new Date().toISOString();
+  await updateProducts(latest=>{
+    if(!Array.isArray(latest))throw fail('Não foi possível validar o catálogo atual.');
+    applied=0;kept=0;
+    const next=latest.map(p=>{
+      const item=byId.get(String(p.id));
+      if(!item)return p;
+      if(Math.abs((Number(p.base_price)||0)-item.catalog)>=0.005){kept++;return p;}
+      applied++;
+      return {...p,base_price:item.bling,price_source:'bling',price_synced_at:now,updated_at:now};
+    });
+    return applied?next:undefined;
+  });
+  const remaining=(diff.items||[]).filter(i=>!byId.has(i.id));
+  await setJson(PRICES,{...diff,items:remaining});
+  return {ok:true,applied,kept,message:applied+' preços atualizados pelo Bling'+
+    (kept?'; '+kept+' mantidos porque foram editados no catálogo depois da conferência':'')+'.'};
 }
