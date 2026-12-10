@@ -1021,6 +1021,90 @@ function BlingPreparation({data,navigate,reload:argumentsReload}){
   </>;
 }
 
+// Fotos e preços vindos do Bling: fotos só entram onde o produto está sem
+// imagem; preços só mudam quando o admin confirma.
+function BlingMediaPanel({connected,reloadCatalog}){
+  const [data,setData]=React.useState(null);
+  const [busy,setBusy]=React.useState('');
+  const [message,setMessage]=React.useState('');
+  const [error,setError]=React.useState('');
+  const [selected,setSelected]=React.useState({});
+  const [showAll,setShowAll]=React.useState(false);
+  async function call(action,extra={}){
+    const response=await fetch('/.netlify/functions/bling-integration',{method:'POST',
+      headers:{'Content-Type':'application/json',Authorization:'Bearer '+getTestToken()},
+      body:JSON.stringify({action,...extra})});
+    const result=await response.json().catch(()=>({ok:false,message:'Resposta inválida.'}));
+    if(!response.ok||!result?.ok)throw Error(result?.message||'Não foi possível concluir.');
+    return result;
+  }
+  const load=React.useCallback(async()=>{
+    try{
+      const result=await call('media_status');
+      setData(result);
+      setSelected(Object.fromEntries((result.prices?.items||[]).map(i=>[i.id,true])));
+    }catch(e){setError(e?.message||'Falha ao carregar.');}
+  },[]);
+  React.useEffect(()=>{void load();},[load]);
+  async function fetchImages(){
+    setBusy('images');setError('');setMessage('');
+    try{const r=await call('sync_images');setMessage(r.message);toast.success(r.message);
+      await load();if(reloadCatalog)await reloadCatalog();}
+    catch(e){setError(e?.message||'Falha ao buscar fotos.');}
+    finally{setBusy('');}
+  }
+  async function applyPrices(){
+    const ids=Object.keys(selected).filter(id=>selected[id]);
+    if(!ids.length)return;
+    if(!window.confirm('Atualizar o preço de '+ids.length+' produto(s) para o preço de venda do Bling?'))return;
+    setBusy('prices');setError('');setMessage('');
+    try{const r=await call('apply_prices',{ids});setMessage(r.message);toast.success(r.message);
+      await load();if(reloadCatalog)await reloadCatalog();}
+    catch(e){setError(e?.message||'Falha ao atualizar preços.');}
+    finally{setBusy('');}
+  }
+  const images=data?.images||{};
+  const items=data?.prices?.items||[];
+  const shown=showAll?items:items.slice(0,15);
+  const chosen=items.filter(i=>selected[i.id]).length;
+  return <div style={{padding:14,border:'1px solid #dce8e3',borderRadius:14,marginTop:14,marginBottom:14,background:'#fbfdfc'}}>
+    <strong style={{fontSize:15}}>Fotos e preços do Bling</strong>
+    <div className="detail-list" style={{marginTop:10}}>
+      <div className="detail-item"><span>Produtos sem foto no catálogo</span><strong>{images.without_image??'—'}</strong></div>
+      <div className="detail-item"><span>Sem foto e com código do Bling</span><strong>{images.linked_without_image??'—'}</strong></div>
+      <div className="detail-item"><span>Fotos já trazidas do Bling</span><strong>{images.from_bling??'—'}</strong></div>
+      <div className="detail-item"><span>Preços diferentes do Bling</span><strong>{data?items.length:'—'}</strong></div>
+    </div>
+    {images.last_run_at&&<p className="muted" style={{fontSize:12,marginTop:8}}>
+      Última busca de fotos: {fmtDate(images.last_run_at)} · {images.saved||0} trazidas · {images.none||0} sem foto no Bling
+      {images.remaining?' · faltam '+images.remaining:''}{images.last_error?' · '+images.last_error:''}</p>}
+    {error&&<div className="form-error" style={{marginTop:10}}>{error}</div>}
+    {message&&<p style={{marginTop:10,color:'#17654e',fontWeight:700,fontSize:13}}>{message}</p>}
+    <div style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:10}}>
+      <button className="btn btn-primary" onClick={fetchImages} disabled={!connected||!!busy}>
+        <RefreshCw size={16}/>{busy==='images'?'Buscando fotos...':'Buscar fotos no Bling agora'}</button>
+    </div>
+    <p className="muted" style={{fontSize:12,marginTop:8}}>A busca também roda sozinha a cada 30 minutos, alguns produtos por vez.
+      Uma foto escolhida no catálogo nunca é trocada.</p>
+    {items.length>0&&<div style={{marginTop:14}}>
+      <strong style={{fontSize:13}}>Preços diferentes do Bling</strong>
+      <p className="muted" style={{fontSize:12,margin:'2px 0 8px'}}>Conferido em {fmtDate(data.prices.checked_at)}. Marque os que devem seguir o preço de venda do Bling.</p>
+      <div className="table-wrap"><table className="table"><thead><tr><th></th><th>Produto</th><th>Catálogo</th><th>Bling</th><th>Diferença</th></tr></thead>
+        <tbody>{shown.map(i=><tr key={i.id}>
+          <td><input type="checkbox" checked={Boolean(selected[i.id])} onChange={e=>setSelected({...selected,[i.id]:e.target.checked})}/></td>
+          <td><strong style={{fontSize:12}}>{i.name}</strong><div className="muted" style={{fontSize:11}}>{i.sku}</div>
+            <div style={{fontSize:12,marginTop:3}}>{money(i.catalog)} → <strong>{money(i.bling)}</strong></div></td>
+          <td>{money(i.catalog)}</td><td><strong>{money(i.bling)}</strong></td>
+          <td style={{color:i.bling>i.catalog?'#9c3f27':'#17654e'}}>{(i.bling>i.catalog?'+':'')+money(i.bling-i.catalog)}</td></tr>)}</tbody></table></div>
+      <div style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:10,alignItems:'center'}}>
+        {items.length>15&&<button className="btn btn-white btn-sm" onClick={()=>setShowAll(!showAll)}>{showAll?'Mostrar menos':'Mostrar todos ('+items.length+')'}</button>}
+        <button className="btn btn-white btn-sm" onClick={()=>setSelected(Object.fromEntries(items.map(i=>[i.id,chosen<items.length])))}>{chosen<items.length?'Marcar todos':'Desmarcar todos'}</button>
+        <button className="btn btn-primary" onClick={applyPrices} disabled={!chosen||!!busy}>{busy==='prices'?'Atualizando...':'Atualizar '+chosen+' preço(s) pelo Bling'}</button>
+      </div>
+    </div>}
+  </div>;
+}
+
 function BlingProductsSection({connected,stockSync,reloadStatus,reloadCatalog}){
   const [autoBusy,setAutoBusy]=React.useState('');
   const [autoMessage,setAutoMessage]=React.useState('');
@@ -1084,7 +1168,8 @@ function BlingProductsSection({connected,stockSync,reloadStatus,reloadCatalog}){
   }
   return <section className="panel" style={{padding:18,marginBottom:16}}>
     <h2 style={{fontSize:18}}>3. Produtos e estoque do Bling</h2>
-    <p>Compare os códigos SKU, confira o estoque disponível e escolha o que deseja atualizar. Os preços do catálogo nunca são modificados pela atualização de estoque.</p>
+    <p>Compare os códigos SKU, confira o estoque disponível e escolha o que deseja atualizar. Os preços do catálogo só mudam quando você confirma abaixo.</p>
+    <BlingMediaPanel connected={connected} reloadCatalog={reloadCatalog}/>
     <div style={{padding:14,border:'1px solid #dce8e3',borderRadius:14,marginTop:14,marginBottom:14,background:'#f7faf8'}}>
       <div style={{display:'flex',alignItems:'center',gap:8,flexWrap:'wrap',justifyContent:'space-between'}}>
         <strong style={{fontSize:15}}>Atualização automática de estoque</strong>
