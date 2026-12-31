@@ -22,7 +22,8 @@ export default async function handler(request){
     // PIX de produção geral continua BLOQUEADO até homologação e autorização.
     // Consulta de pedido pago continua disponível depois do vencimento do link.
     const general=await getGeneralProductionContext(token,
-      {allowPaidView:action==='catalog'||action==='status'});
+      {allowPaidView:action==='catalog'||action==='status',
+        withProducts:['catalog','quote','validate_checkout','create_pix','create_payment'].includes(action)});
     if(general){
       if(action==='catalog'){
         const [catalog,lastOrder]=await Promise.all([

@@ -2,8 +2,10 @@ import {runBlingStockSync} from '../shared/bling-stock-sync.mjs';
 import {syncBlingImages} from '../shared/bling-product-media.mjs';
 
 // Executa somente pelo agendador do Netlify, nunca via URL pública.
-// Cron em UTC: a cada meia hora, inclusive fora do horário comercial.
-export const config={schedule:'*/30 * * * *'};
+// Cron em UTC: de hora em hora, das 7h às 19h de Campo Grande (UTC-4), de
+// segunda a sábado. Antes rodava a cada 30 min, 24 h por dia, e mantinha o
+// banco ligado de madrugada sem necessidade.
+export const config={schedule:'7 11-23 * * 1-6'};
 
 export default async function handler(){
   const result=await runBlingStockSync({source:'scheduled'});

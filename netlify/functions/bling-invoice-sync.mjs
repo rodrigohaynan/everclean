@@ -2,15 +2,21 @@ import {checkoutDb,databaseConfigured} from '../shared/everclean-transactional-c
 import {blingAccessToken} from '../shared/everclean-bling.mjs';
 import {syncOrderInvoice} from '../shared/invoices.mjs';
 import {operationalSql} from '../shared/order-release.mjs';
+import {shouldRunSchedule,finishSchedule,pickDelay,MINUTE} from '../shared/schedule-gate.mjs';
 
 // A cada 10 minutos: procura no Bling a nota fiscal dos pedidos já
 // registrados lá e guarda número, série e chave para o cliente baixar.
 // Somente leitura no Bling. Consulta poucos pedidos por vez, com intervalo:
 //   - sem registro ainda ou nota pendente: a cada execução;
-//   - sem nota: a cada execução nos 3 primeiros dias, depois a cada 3 h;
+//   - sem nota: a cada 30 min nos 3 primeiros dias, depois a cada 3 h;
 //   - com problema (rejeitada etc.): a cada 30 min;
 //   - autorizada: revisa a cada 6 h nos 3 primeiros dias (cancelamento).
+// Economia do banco: sem pedidos a conferir, só volta a consultar o banco em
+// 30 min (3 h fora do horário comercial) ou quando um pedido é enviado ao Bling.
 export const config={schedule:'*/10 * * * *'};
+export const SCHEDULE='bling-invoice-sync';
+const IDLE={busy:30*MINUTE,quiet:180*MINUTE};
+const BUSY={busy:10*MINUTE,quiet:180*MINUTE};
 
 const LIMIT=10;
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -25,7 +31,7 @@ export const DUE_ORDERS_SQL=
   "AND (v.checkout_order_id IS NULL "+
   "OR (v.status='pending' AND v.checked_at < now()-interval '9 minutes') "+
   "OR (v.status='none' AND v.checked_at < now()-CASE WHEN coalesce(o.paid_at,o.released_at) > now()-interval '3 days' "+
-  "THEN interval '9 minutes' ELSE interval '3 hours' END) "+
+  "THEN interval '29 minutes' ELSE interval '3 hours' END) "+
   "OR (v.status='problem' AND v.checked_at < now()-interval '30 minutes') "+
   "OR (v.status='authorized' AND v.issued_at > now()-interval '3 days' "+
   "AND v.checked_at < now()-interval '6 hours')) "+
@@ -33,7 +39,18 @@ export const DUE_ORDERS_SQL=
 
 export default async function handler(){
   if(!databaseConfigured())return Response.json({ok:true,checked:0,message:'Banco não configurado.'});
+  const gate=await shouldRunSchedule(SCHEDULE);
+  if(!gate.run)return Response.json({ok:true,checked:0,waiting_until:gate.next_at});
   const started=Date.now();
+  const response=await run(started);
+  const body=await response.clone().json().catch(()=>({}));
+  const delay=pickDelay(Number(body?.checked)>0?BUSY:IDLE,started);
+  await finishSchedule(SCHEDULE,{startedAt:started,delayMs:delay,
+    summary:{checked:Number(body?.checked)||0,ok:body?.ok===true}});
+  return response;
+}
+
+async function run(started){
   try{
     const {rows}=await checkoutDb().query(DUE_ORDERS_SQL);
     if(!rows.length)return Response.json({ok:true,checked:0});

@@ -3,7 +3,7 @@ import legacy from '../shared/admin-api/index.mjs';
 import {getJson,setJson,requireSecureAdmin} from '../shared/everclean-bling.mjs';
 import {checkoutDb} from '../shared/everclean-transactional-checkout.mjs';
 import {generalProductionCatalog,generalProductionQuote,generalPublicRelease,generalPaymentEnabled} from '../shared/everclean-general-production-checkout.mjs';
-import {readProducts,readClients,updateClients} from '../shared/catalog-store.mjs';
+import {readProducts,readClients,readClientById,updateClients} from '../shared/catalog-store.mjs';
 import {requestReusable} from '../shared/portal-requests.mjs';
 import {fulfillmentEventsFor,normalizeStage} from '../shared/fulfillment.mjs';
 import {invoicesFor,publicInvoice,invoiceDocument} from '../shared/invoices.mjs';
@@ -63,6 +63,12 @@ const verifiedClient=(clients,id,email)=>{
   const c=clients.find(c=>String(c.id)===String(id));
   return c&&validEmail(clientEmail(c))&&clientEmail(c)===email?c:null;
 };
+// Um só cadastro, lido pelo ID (sem transferir a lista inteira de clientes).
+const clientById=async id=>(await readClientById(id))||null;
+const verifiedClientById=async(id,email)=>{
+  const c=await clientById(id);
+  return c?verifiedClient([c],id,email):null;
+};
 // O link de pedido é uma credencial temporária: nunca aceitar apenas customer_id
 // enviado pelo navegador. Revalidar a origem e a expiração em cada uso da sessão.
 const resolveOrderLink=async(kind,raw,digest)=>{
@@ -102,16 +108,15 @@ const session=async(request)=>{
   );
   const record=rows[0];
   if(!record||record.account_status==='disabled')return null;
-  const clients=await allClients();
   if(record.auth_method==='link'){
     const source=await resolveOrderLink(record.source_kind,null,
       String(record.source_token_digest||'').trim());
     if(!source||String(source.customer_id)!==String(record.customer_id))return null;
-    const customer=clients.find(c=>String(c.id)===String(record.customer_id));
+    const customer=await clientById(record.customer_id);
     return customer?{customer,id:String(record.customer_id),access:'order_link'}:null;
   }
   if(record.auth_method!=='password'||record.account_status!=='active')return null;
-  const customer=verifiedClient(clients,record.customer_id,record.email);
+  const customer=await verifiedClientById(record.customer_id,record.email);
   return customer?{customer,id:String(record.customer_id),access:'account'}:null;
 };
 const exchangeOrderLink=async(kind,raw,request=null)=>{
@@ -130,8 +135,7 @@ const exchangeOrderLink=async(kind,raw,request=null)=>{
       message:'Você já está conectado ao seu portal.'});
     return response({ok:false,message:'Link expirado ou desativado. Solicite um novo acesso.'},410);
   }
-  const clients=await allClients();
-  const customer=clients.find(c=>String(c.id)===String(source.customer_id));
+  const customer=await clientById(source.customer_id);
   if(!customer)return response({ok:false,message:'Cliente não localizado no cadastro.'},404);
   // Já entrou com senha (do mesmo cliente): mantém a sessão completa em vez de
   // trocá-la por uma sessão temporária do link.
@@ -243,7 +247,7 @@ const checkInvitation=async(raw)=>{
     [hash(raw)]
   );
   if(!rows.length)return response({ok:false,message:'Convite inválido ou expirado.'},410);
-  const customer=verifiedClient(await allClients(),rows[0].customer_id,rows[0].email);
+  const customer=await verifiedClientById(rows[0].customer_id,rows[0].email);
   if(!customer)return response({ok:false,message:'Cadastro alterado. Solicite outro convite.'},409);
   return response({ok:true,customer_name:clientName(customer),email_hint:
     rows[0].email.replace(/^(.{1,2}).*(@.*)$/,'$1***$2'),expires_in_hours_max:48});
@@ -260,7 +264,7 @@ const activate=async(raw,password)=>{
       [hash(raw)]
     );
     if(rows.length!==1)throw fail('Convite inválido, já usado ou expirado.',410);
-    const client=verifiedClient(await allClients(),rows[0].customer_id,rows[0].email);
+    const client=await verifiedClientById(rows[0].customer_id,rows[0].email);
     if(!client)throw fail('Cadastro atualizado. Solicite novo convite.',409);
     customerId=String(rows[0].customer_id);
     const pw=passwordHash(password);
@@ -310,8 +314,7 @@ const login=async(email,password)=>{
   if(account.status!=='active'||account.locked_until&&
      Date.parse(account.locked_until)>Date.now())
     return response({ok:false,message:'Acesso temporariamente indisponível. Verifique com a Ever Clean.'},403);
-  const clients=await allClients();
-  const customer=verifiedClient(clients,account.customer_id,username);
+  const customer=await verifiedClientById(account.customer_id,username);
   if(!customer)return response({ok:false,message:'Cadastro indisponível. Consulte a Ever Clean.'},403);
   if(!passwordMatches(password,account.password_hash)){
     await checkoutDb().query(

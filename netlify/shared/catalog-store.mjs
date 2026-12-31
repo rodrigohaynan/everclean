@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import {getStore} from '@netlify/blobs';
 import {checkoutDb, databaseConfigured} from './everclean-transactional-checkout.mjs';
 import {updateJson} from './blob-update.mjs';
+import {externalizeProductImages,isInlineImage} from './product-image-store.mjs';
 
 // Produtos e clientes no PostgreSQL (schema everclean_private).
 //
@@ -141,6 +142,40 @@ export async function readCatalog(name) {
 export const readProducts = () => readCatalog('products');
 export const readClients = () => readCatalog('clients');
 
+// Lê só os registros pedidos (economia do banco: ler a lista inteira de
+// clientes para achar um só transfere todos os cadastros a cada acesso).
+export async function readCatalogByIds(name, ids) {
+  const wanted = [...new Set((Array.isArray(ids) ? ids : [ids])
+    .map(id => String(id ?? '').trim()).filter(Boolean))];
+  if (!wanted.length) return [];
+  if (!usingDatabase()) {
+    const set = new Set(wanted);
+    return (await readCatalog(name)).filter(item => set.has(String(item?.id)));
+  }
+  const {table} = spec(name);
+  const meta = await db().query('SELECT 1 FROM everclean_private.catalog_meta WHERE collection=$1', [name]);
+  // Coleção ainda não copiada do Blobs: a leitura completa faz a carga inicial.
+  if (!meta.rowCount) {
+    const set = new Set(wanted);
+    return (await readCatalog(name)).filter(item => set.has(String(item?.id)));
+  }
+  const result = await db().query(`SELECT data FROM ${table} WHERE id = ANY($1::text[]) ORDER BY position, id`, [wanted]);
+  return result.rows.map(row => row.data);
+}
+export const readClientById = async id => (await readCatalogByIds('clients', [id]))[0] || null;
+
+// Leitura completa reaproveitada por alguns segundos dentro da mesma execução
+// (rotinas agendadas que conferem vários pedidos seguidos). Nunca usada em
+// telas: preço e estoque mostrados ao cliente são sempre lidos na hora.
+const recent = new Map();
+export async function readCatalogRecent(name, maxAgeMs = 60000) {
+  const hit = recent.get(name);
+  if (hit && Date.now() - hit.at < maxAgeMs) return structuredClone(hit.value);
+  const value = await readCatalog(name);
+  recent.set(name, {at: Date.now(), value});
+  return structuredClone(value);
+}
+
 // Altera a coleção numa transação. `mutate` recebe a lista atual e devolve a
 // nova lista, ou `undefined` para não gravar. Retorna {written, value}.
 export async function updateCatalog(name, mutate) {
@@ -153,12 +188,16 @@ export async function updateCatalog(name, mutate) {
     await seedIfNeeded(client, name);
     await client.query('SELECT pg_advisory_xact_lock($1)', [lock]);
     const current = await readRows(client, table);
-    const next = await mutate(structuredClone(current));
+    let next = await mutate(structuredClone(current));
+    // Fotos antigas ainda gravadas em texto: a primeira gravação de produtos
+    // (de qualquer origem, inclusive a rotina de estoque) as move para o Blobs.
+    if (next === undefined && name === 'products' && current.some(p => isInlineImage(p?.image_url))) next = current;
     if (next === undefined) {
       await client.query('COMMIT');
       return {written: false, value: current};
     }
-    const items = normalizeRecords(next, name);
+    // Fotos em texto vão para o Blobs: o cadastro guarda só o endereço.
+    const items = normalizeRecords(name === 'products' ? await externalizeProductImages(next) : next, name);
     await writeRows(client, table, current, items);
     await client.query('UPDATE everclean_private.catalog_meta SET updated_at=now() WHERE collection=$1', [name]);
     await client.query('COMMIT');
@@ -169,6 +208,7 @@ export async function updateCatalog(name, mutate) {
   } finally {
     client.release();
   }
+  recent.delete(name);
   await mirrorToBlobs(name, result.value);
   return result;
 }

@@ -11,9 +11,12 @@ const validReference=value=>/^EVERCLEAN-PROD-CATALOG-[0-9a-f]{32}$/i.test(String
 const digest=value=>crypto.createHash('sha256').update(String(value)).digest('hex');
 const connString=()=>String(env('EVERCLEAN_DATABASE_URL')||'').trim();
 export const databaseConfigured=()=>/^postgres(?:ql)?:\/\//i.test(connString());
+// O pg já trata sslmode=require como verify-full e avisa nos registros a
+// cada execução; declarar verify-full mantém a mesma segurança sem o aviso.
+export const strictSsl=url=>url.replace(/([?&]sslmode=)(?:prefer|require|verify-ca)(?=&|$)/i,'$1verify-full');
 export function checkoutDb(){
   if(!databaseConfigured())throw Error('Banco PostgreSQL Ever Clean não configurado.');
-  if(!pool)pool=new Pool({connectionString:connString(),max:3,connectionTimeoutMillis:6000,
+  if(!pool)pool=new Pool({connectionString:strictSsl(connString()),max:3,connectionTimeoutMillis:6000,
     idleTimeoutMillis:15000,allowExitOnIdle:true});
   return pool;
 }
