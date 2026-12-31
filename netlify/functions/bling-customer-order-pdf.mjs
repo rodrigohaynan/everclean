@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import {checkoutDb} from '../shared/everclean-transactional-checkout.mjs';
 import {blingAccessToken,getJson} from '../shared/everclean-bling.mjs';
 import {generateOrderPdf} from '../shared/everclean-customer-order-pdf.mjs';
-import {readProducts,readClients} from '../shared/catalog-store.mjs';
+import {readClientById,readCatalogRecent} from '../shared/catalog-store.mjs';
 import {addressFromClient,normalizeAddress} from '../../src/lib/address.js';
 import {isReleasedUnpaid} from '../shared/order-release.mjs';
 
@@ -62,15 +62,15 @@ export async function loadVerifiedPaidOrder(token){
 
 // A via antecipada e a via conciliada usam o MESMO modelo comercial.
 // O PDF nasce do pedido efetivamente pago; nenhuma cobrança ou pedido é criado.
-async function generateCustomerOrderSummary(order){
+export async function generateCustomerOrderSummary(order){
   let customer=null;
   let products=[];
   try{
-    const [clients,stock]=await Promise.all([
-      readClients(),readProducts()
+    // Só o cliente do pedido; dos produtos usamos apenas a unidade de medida.
+    const [client,stock]=await Promise.all([
+      readClientById(order.customer_id),readCatalogRecent('products',300000)
     ]);
-    customer=(Array.isArray(clients)?clients:[]).find(c=>
-      String(c?.id||'')===String(order.customer_id||''))||null;
+    customer=client;
     products=Array.isArray(stock)?stock:[];
   }catch{
     // Dados complementares do cadastro são opcionais; não impedem a via
@@ -116,8 +116,8 @@ async function generateCustomerOrderSummary(order){
     customer_email:String(customer?.email||'').trim().slice(0,130),
     customer_notes:String(order.customer_notes||'').trim().slice(0,500),
     amount_cents:Number(order.amount_cents),
-    payment_method:String(order.payment_method||'pix'),
-    payment_status:order.released_unpaid?'boleto_prazo':'paid',
+    payment_method:order.awaiting_payment?String(order.payment_method||''):String(order.payment_method||'pix'),
+    payment_status:order.awaiting_payment?'pending':order.released_unpaid?'boleto_prazo':'paid',
     payment_due_date:order.released_unpaid?String(order.payment_due_date||'').slice(0,10):'',
     requires_stock_review:order.requires_stock_review===true,
     items
@@ -125,7 +125,7 @@ async function generateCustomerOrderSummary(order){
 }
 
 // view=1: abre no navegador (imprimir ou salvar); padrão: download.
-function pdfResponse(bytes,filename,inlineView=false){
+export function pdfResponse(bytes,filename,inlineView=false){
   return new Response(bytes,{status:200,headers:{
     'Content-Type':'application/pdf',
     'Content-Disposition':(inlineView?'inline':'attachment')+'; filename="'+filename+'"',

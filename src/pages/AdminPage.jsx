@@ -3,6 +3,7 @@ import { NavLink, useNavigate } from 'react-router-dom';
 import { BarChart3, Box, ClipboardList, Copy, DatabaseBackup, ExternalLink, Link2, LogOut, Package, Pencil, Plus, RefreshCw, Save, Search, Send, ShoppingCart, Users, XCircle, ShieldCheck } from 'lucide-react';
 import { toast } from 'sonner';
 import { getTestToken, logoutTest, testApi } from '../lib/testApi.js';
+import AtendePanel from '../components/AtendePanel.jsx';
 import OrderTracking from '../components/OrderTracking.jsx';
 import AddressFields from '../components/AddressFields.jsx';
 import {addressFromClient,addressIssues,isCompleteAddress,formatAddress} from '../lib/address.js';
@@ -81,7 +82,7 @@ export default function AdminPage({section='dashboard'}){
   return <div className="layout">
     <aside className="sidebar"><Brand/><nav className="nav">{nav.map(item=>{const Icon=item.icon;return <NavLink key={item.path} to={item.path} end={item.end}><Icon size={18}/>{item.label}</NavLink>})}</nav><div className="sidebar-foot"><button className="btn" style={{width:'100%',background:'transparent',color:'#d8ebe8',justifyContent:'flex-start'}} onClick={logout}><LogOut size={17}/> Sair</button></div></aside>
     <main className="main"><header className="topbar"><Brand/><div className="topbar-actions"><span className="hide-mobile" style={{fontSize:12,color:'#6d7a80'}}>{session?.email}</span><button className="btn btn-white btn-sm" onClick={logout}><LogOut size={15}/> Sair</button></div></header><div className="content">
-      {section==='dashboard'&&<Dashboard {...props}/>} {section==='asaas'&&<AsaasDiagnostics navigate={navigate}/>} {section==='bling'&&<BlingPreparation {...props}/>} {section==='clients'&&<><Clients {...props} pending={<SignupApprovalsPanel reload={props.reload} version={props.data}/>}/><CustomerPortalAdminPanel/></>} {section==='products'&&<Products {...props}/>} {section==='orders'&&<ProductionOrders/>} {section==='ordersHistory'&&<OrdersHistory {...props}/>} {section==='links'&&<Links {...props}/>} 
+      {section==='dashboard'&&<Dashboard {...props}/>} {section==='asaas'&&<AsaasDiagnostics navigate={navigate}/>} {section==='bling'&&<BlingPreparation {...props}/>} {section==='clients'&&<><Clients {...props} pending={<SignupApprovalsPanel reload={props.reload} version={props.data}/>}/><CustomerPortalAdminPanel/></>} {section==='products'&&<Products {...props}/>} {section==='orders'&&<ProductionOrders/>} {section==='ordersHistory'&&<OrdersHistory {...props}/>} {section==='links'&&<Links {...props}/>} {section==='atende'&&<AtendePanel/>} 
     </div></main>
     <MobileNav/>
   </div>;
@@ -1814,6 +1815,7 @@ function Dashboard({data,reload,navigate}){
         <button type="button" onClick={()=>navigate('/admin/produtos')}><Package size={18}/><span><strong>Produtos</strong>{missingPhotos?missingPhotos+' sem foto no catálogo':'Catálogo com fotos'}</span></button>
         <button type="button" onClick={()=>navigate('/admin/links-pedido')}><Link2 size={18}/><span><strong>Links de pedido</strong>Links enviados aos clientes</span></button>
         <button type="button" onClick={()=>navigate('/admin/bling')}><ExternalLink size={18}/><span><strong>Integração Bling</strong>Estoque, fotos, preços e pedidos</span></button>
+        <button type="button" onClick={()=>navigate('/admin/atende')}><Send size={18}/><span><strong>Assistente no WhatsApp</strong>Cotidiana Atende: pedidos pela conversa</span></button>
         <button type="button" onClick={()=>navigate('/admin/importar')}><DatabaseBackup size={18}/><span><strong>Backup do Bling</strong>Importar histórico de clientes</span></button>
       </div>
     </section>
@@ -1900,6 +1902,8 @@ function ClientModal({value,setValue,onClose,onSave,saving}){return <div classNa
   <div className="field"><label>Nome fantasia / identificação</label><input value={value.trade_name||''} onChange={e=>setValue({...value,trade_name:e.target.value})}/></div>
   <div className="field"><label>Razão social / nome</label><input value={value.legal_name||''} onChange={e=>setValue({...value,legal_name:e.target.value})}/></div>
   <div className="product-edit"><div className="field"><label>CPF/CNPJ</label><input value={value.document||''} onChange={e=>setValue({...value,document:e.target.value})}/></div><div className="field"><label>Telefone / WhatsApp</label><input value={value.phone||''} onChange={e=>setValue({...value,phone:e.target.value})}/></div></div>
+  <div className="field"><label>Outros WhatsApps que compram por este cliente</label><input value={value.extra_phones||''} maxLength={200} placeholder="Com DDD, separados por vírgula" onChange={e=>setValue({...value,extra_phones:e.target.value})}/>
+    <p className="muted" style={{fontSize:11,margin:'4px 0 0'}}>Estes números consultam preços e pedidos deste cadastro na assistente do WhatsApp.</p></div>
   <div className="product-edit"><div className="field"><label>E-mail</label><input type="email" value={value.email||''} onChange={e=>setValue({...value,email:e.target.value})}/></div><div className="field"><label>E-mail para NFe</label><input type="email" value={value.invoice_email||''} onChange={e=>setValue({...value,invoice_email:e.target.value})}/></div></div>
   <div style={{borderTop:'1px solid #e3ebe6',marginTop:12,paddingTop:10}}>
     <strong style={{fontSize:13}}>Endereço para nota fiscal</strong>
