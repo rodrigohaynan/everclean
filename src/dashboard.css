@@ -23,7 +23,7 @@
 .dash-nophone{font-size:11px;white-space:nowrap}
 .dash-empty{padding:28px 18px}
 .dash-tools{margin-top:14px}
-.dash-tool-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;padding:14px}
+.dash-tool-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;padding:14px}
 .dash-tool-grid button{display:flex;gap:11px;align-items:flex-start;text-align:left;border:1px solid var(--line);background:#fff;border-radius:14px;padding:13px;color:var(--green3)}
 .dash-tool-grid button:hover{border-color:#9ccdc5;background:#fbfefd}
 .dash-tool-grid span{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted)}
@@ -52,3 +52,14 @@
 .tech-tools>summary::before{content:'▸';font-size:12px;transition:transform .15s}
 .tech-tools[open]>summary::before{transform:rotate(90deg)}
 .tech-tools[open]>summary{color:var(--navy)}
+/* Assistente no WhatsApp */
+.atende-steps{margin:0;padding:16px 18px 16px 38px;display:grid;gap:16px;font-size:14px;line-height:1.5}
+.atende-steps .muted{font-size:12px;margin:6px 0 0}
+.atende-copy{display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap}
+.atende-copy code{background:#f3f7f6;border:1px solid var(--line);border-radius:10px;padding:9px 12px;font-size:13px;overflow-wrap:anywhere}
+.atende-copy input{flex:1;min-width:180px;max-width:460px;border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:16px}
+.atende-off{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:12px 18px;border-top:1px solid #eef2f5;font-size:13px}
+.atende-tools{display:grid;grid-template-columns:1fr 1fr;gap:18px;padding:16px 18px 4px;font-size:14px}
+.atende-tools ul{margin:8px 0 0;padding-left:18px;display:grid;gap:5px;color:#475569}
+.atende-note{font-size:12px;padding:0 18px 16px;margin:10px 0 0}
+@media(max-width:780px){.atende-tools{grid-template-columns:1fr}}

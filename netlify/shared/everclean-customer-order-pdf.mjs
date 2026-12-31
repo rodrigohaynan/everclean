@@ -63,7 +63,8 @@ export async function generateOrderPdf(data){
       {x:145,y:772,size:10,font:regular,color:ink});
     page.drawText('Documento comercial, nao fiscal',
       {x:145,y:754,size:9,font:regular,color:ink});
-    page.drawText(data.payment_status==='boleto_prazo'?'Itens confirmados - boleto a prazo':'Pagamento e itens confirmados',
+    page.drawText(data.payment_status==='pending'?'Aguardando pagamento':
+      data.payment_status==='boleto_prazo'?'Itens confirmados - boleto a prazo':'Pagamento e itens confirmados',
       {x:145,y:736,size:8.7,font:regular,color:ink});
     page.drawText('Nao substitui a nota fiscal',
       {x:145,y:720,size:8.7,font:regular,color:ink});
@@ -213,11 +214,13 @@ export async function generateOrderPdf(data){
   y-=spacing(44,36);
   section('PAGAMENTO');
   const aPrazo=data.payment_status==='boleto_prazo';
-  wrapped('Forma de pagamento: '+paymentLabel(data.payment_method)+
-    (aPrazo?'  |  Situacao: boleto a vencer'+(data.payment_due_date?' em '+date(data.payment_due_date):'')+'.':
+  // Pedido enviado e ainda não pago: o documento nunca diz que foi recebido.
+  const pendente=data.payment_status==='pending';
+  wrapped('Forma de pagamento: '+(data.payment_method?paymentLabel(data.payment_method):'a escolher')+
+    (pendente?'  |  Situacao: aguardando pagamento.':aPrazo?'  |  Situacao: boleto a vencer'+(data.payment_due_date?' em '+date(data.payment_due_date):'')+'.':
       '  |  Situacao: pagamento confirmado.'),
     495,{size:9,down:spacing(17,15),x:50});
-  line('Data da venda: '+date(data.date)+'     '+(aPrazo?'Valor a pagar: ':'Valor recebido: ')+real(expectedCents/100),
+  line((pendente?'Data do pedido: ':'Data da venda: ')+date(data.date)+'     '+(aPrazo||pendente?'Valor a pagar: ':'Valor recebido: ')+real(expectedCents/100),
     {size:9,down:spacing(26,18)});
   section('RECEBIMENTO');
   wrapped(expectedCents<10000?
@@ -235,7 +238,8 @@ export async function generateOrderPdf(data){
     wrapped('Itens sob encomenda: disponibilidade e prazo sujeitos a confirmacao.',
       500,{size:9,color:gray,down:spacing(16,14),x:50});
   y-=spacing(12,4);
-  wrapped('Documento comercial com os itens e valores do pedido confirmado. '
+  wrapped((pendente?'Documento comercial com os itens e valores do pedido, ainda sem pagamento confirmado. ':
+    'Documento comercial com os itens e valores do pedido confirmado. ')
     +'Nao substitui NF-e, DANFE ou comprovante bancario.',
     495,{size:8,color:gray,down:spacing(14,12),x:50});
   for(const p of pdf.getPages()){

@@ -164,6 +164,32 @@ export async function readCatalogByIds(name, ids) {
 }
 export const readClientById = async id => (await readCatalogByIds('clients', [id]))[0] || null;
 
+// Telefones de um texto livre ("(67) 99999-1000 / 3333-4444"), no formato
+// DDD + 8 últimos dígitos: o WhatsApp pode entregar o celular sem o nono dígito.
+// Sem DDD não dá para confirmar de quem é: fica de fora.
+export function phoneKeys(text) {
+  return [...new Set(String(text ?? '').split(/[,;/|\n]|\s+(?:ou|e)\s+/i).map(part => {
+    let digits = part.replace(/\D/g, '').replace(/^0+/, '');
+    if (digits.length >= 12 && digits.startsWith('55')) digits = digits.slice(2);
+    return digits.length === 10 || digits.length === 11 ? digits.slice(0, 2) + digits.slice(-8) : '';
+  }).filter(Boolean))];
+}
+// Clientes cadastrados com este telefone (principal ou "outros WhatsApps").
+export async function readClientsByPhone(phone) {
+  const [wanted] = phoneKeys(phone);
+  if (!wanted) return [];
+  const matches = client => client && client.active !== false &&
+    [...phoneKeys(client.phone), ...phoneKeys(client.extra_phones)].includes(wanted);
+  if (!usingDatabase()) return (await readCatalog('clients')).filter(matches);
+  const {table} = spec('clients');
+  // O banco faz a peneira pelos 8 últimos dígitos; o DDD é conferido aqui.
+  const result = await db().query(
+    `SELECT data FROM ${table} WHERE position($1 in regexp_replace(` +
+    `coalesce(data->>'phone','') || '|' || coalesce(data->>'extra_phones',''), '[^0-9|,;/]', '', 'g')) > 0 ` +
+    'ORDER BY position, id LIMIT 40', [wanted.slice(-8)]);
+  return result.rows.map(row => row.data).filter(matches);
+}
+
 // Leitura completa reaproveitada por alguns segundos dentro da mesma execução
 // (rotinas agendadas que conferem vários pedidos seguidos). Nunca usada em
 // telas: preço e estoque mostrados ao cliente são sempre lidos na hora.

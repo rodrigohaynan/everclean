@@ -383,7 +383,7 @@ const portalCartReadiness=async(identity,input)=>{
         'Quantidade insuficiente de pelo menos um item: análise comercial necessária.':
         'Checkout real indisponível ou acima do limite: consulte a equipe.'});
 };
-const submitPortalRequest=async(identity,input)=>{
+export const submitPortalRequest=async(identity,input)=>{
   const key=String(input?.idempotency_key||'').toLowerCase();
   if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(key))
     throw fail('Identificador da solicitação inválido. Atualize a página.',400);
@@ -494,7 +494,7 @@ const submitPortalRequest=async(identity,input)=>{
 // A aprovação comercial pode ser convertida em um link individual PIX.
 // Ação sem custo: NÃO chama Asaas e NÃO cria cobrança, venda, estoque ou NF-e.
 // O link tem carrinho/valor imutáveis; nova cobrança só após confirmação no checkout.
-const prepareApprovedPayment=async(identity,input)=>{
+export const prepareApprovedPayment=async(identity,input)=>{
   const id=String(input?.request_id||'').toLowerCase();
   if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id))
     throw fail('Solicitação inválida.',400);
@@ -648,7 +648,7 @@ const prepareApprovedPayment=async(identity,input)=>{
     throw error;
   }finally{tx.release();}
 };
-const adminReviewRequest=async(input)=>{
+export const adminReviewRequest=async(input)=>{
   const id=String(input?.id||'').toLowerCase();
   const next=String(input?.status||'');
   const expected=String(input?.expected_status||'');
