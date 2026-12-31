@@ -1,6 +1,7 @@
 import {checkoutDb} from '../shared/everclean-transactional-checkout.mjs';
 import {getJson,setJson,blingIssueKey as issueKey} from '../shared/everclean-bling.mjs';
 import {automaticExportStart,dispatchPaidAutomatically} from './bling-production-dispatch.mjs';
+import {shouldRunSchedule,finishSchedule,pickDelay,MINUTE} from '../shared/schedule-gate.mjs';
 
 // Agendamento de 5 em 5 minutos, ligado por duas configurações privadas.
 // Só processa pedidos pagos após EVERCLEAN_BLING_AUTO_START_AT.
@@ -11,7 +12,14 @@ import {automaticExportStart,dispatchPaidAutomatically} from './bling-production
 // Os recusados voltam a ser conferidos em rodízio, depois dos que nunca
 // foram tentados, e seguem sozinhos quando o problema for resolvido.
 // Falha DURANTE o envio => tentativa bloqueada, sem reenvio automático.
+//
+// Economia do banco: a rotina dispara a cada 5 min, mas só consulta o banco
+// quando um pagamento/liberação a acorda (aviso do webhook do Asaas ou do
+// boleto a prazo) ou quando passa o intervalo de conferência: 30 min em
+// horário comercial, 3 h fora dele. Recusados são reconferidos nesse ritmo.
 export const config={schedule:'*/5 * * * *'};
+export const SCHEDULE='bling-auto-export';
+const IDLE={busy:30*MINUTE,quiet:180*MINUTE};
 
 const MAX_CANDIDATES=25;
 const TIME_BUDGET_MS=15000;
@@ -32,7 +40,21 @@ export default async function handler(){
   const activation=automaticExportStart();
   if(!activation)return Response.json({ok:true,enabled:false,processed:0,
     message:'Agendamento instalado e bloqueado. Nenhum pedido enviado.'});
+  const gate=await shouldRunSchedule(SCHEDULE);
+  if(!gate.run)return Response.json({ok:true,enabled:true,processed:0,waiting_until:gate.next_at,
+    message:'Sem aviso de novos pagamentos; próxima conferência agendada.'});
   const started=Date.now();
+  const response=await run(activation,started);
+  // Enviou um pedido: pode haver outro na fila, volta na próxima rodada.
+  const body=await response.clone().json().catch(()=>({}));
+  const delay=Number(body?.processed)>0?5*MINUTE:pickDelay(IDLE,started);
+  await finishSchedule(SCHEDULE,{startedAt:started,delayMs:delay,
+    summary:{processed:Number(body?.processed)||0,skipped:Array.isArray(body?.skipped)?body.skipped.length:0,
+      ok:body?.ok===true}});
+  return response;
+}
+
+async function run(activation,started){
   let candidates;
   try{
     ({rows:candidates}=await checkoutDb().query(

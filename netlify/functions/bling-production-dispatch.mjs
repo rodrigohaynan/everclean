@@ -1,4 +1,5 @@
 import legacy from '../shared/admin-api/index.mjs';
+import {wakeSchedule} from '../shared/schedule-gate.mjs';
 import {json,getJson,requireSecureAdmin,blingAccessToken} from '../shared/everclean-bling.mjs';
 import {env} from '../shared/everclean-asaas.mjs';
 import {checkoutDb} from '../shared/everclean-transactional-checkout.mjs';
@@ -6,7 +7,7 @@ import {buildSafeBlingPreview,mappedContactId} from '../shared/everclean-bling-p
 import {ensureBlingContact,ContactLinkError} from '../shared/bling-contacts.mjs';
 import {isCompleteAddress} from '../../src/lib/address.js';
 import {verifyExternal} from './bling-production-payload-preview.mjs';
-import {readProducts,readClients} from '../shared/catalog-store.mjs';
+import {readCatalogRecent,readClientById} from '../shared/catalog-store.mjs';
 import {isOperational,isReleasedUnpaid} from '../shared/order-release.mjs';
 
 // Motor preparado, MAS NÃO AGENDADO E NÃO LIGADO A WEBHOOK.
@@ -113,19 +114,19 @@ async function dispatch(body,{automatic=false}={}){
     return json({ok:false,activated:false,
       message:'Envio bloqueado: requer ativação privada e autorização específica deste pedido.'},403);
   }
-  const [records,clients,products]=await Promise.all([
-    checkoutDb().query(
+  const records=await checkoutDb().query(
       'SELECT id,request_number,customer_id,amount_cents,state,payment_state,payment_id,'+
       'checkout_reference,items,requires_stock_review,paid_at,payment_method,'+
       'released_at,payment_due_date::text AS payment_due_date '+
       'FROM everclean_private.checkout_orders WHERE request_number=$1 ORDER BY created_at DESC LIMIT 2',
-      [number]),
-    readClients(),readProducts()
-  ]);
+      [number]);
   if(records.rows.length!==1)return json({ok:false,message:'Pedido Neon não é único.'},409);
   const order=records.rows[0];
-  let customer=(Array.isArray(clients)?clients:[])
-    .find(x=>String(x.id)===String(order.customer_id));
+  // Só o cliente do pedido; a lista de produtos é reaproveitada por 1 min
+  // quando a rotina confere vários pedidos na mesma execução.
+  const [found,products]=await Promise.all([
+    readClientById(order.customer_id),readCatalogRecent('products',60000)]);
+  let customer=found||undefined;
   // Cliente sem contato no Bling: procura pelo CPF/CNPJ e, se não houver,
   // cadastra. Com endereço completo, mantém o endereço do contato atualizado
   // (a NF-e usa o endereço do contato). Tudo antes de qualquer pedido.
@@ -193,6 +194,7 @@ async function dispatch(body,{automatic=false}={}){
     const remoteId=String(saved?.data?.id||'');
     if(!/^\d{1,20}$/.test(remoteId))throw Error('Resposta ao POST inconclusiva.');
     await intentState(order.id,'sent',{id:remoteId,number:String(saved.data.numero||'')});
+    await wakeSchedule('bling-invoice-sync');
     return json({ok:true,bling_order_number:String(saved.data.numero||''),
       automatic_export:false,stock_automation:false,invoice_automation:false,
       message:'Pedido registrado uma única vez. Ações financeiras, fiscais e estoque permanecem manuais.'});

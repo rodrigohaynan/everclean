@@ -131,10 +131,18 @@ export default function PublicProductionCheckoutPage(){
 
     let active=true,requestInFlight=false;
     let failures=0;
-    // Boleto a prazo liberado: só acompanha o andamento, sem pressa.
-    const delay=pendingPayment?(status?.released?60000:15000):20000;
+    // Boleto (liberado ou não) leva dias: só acompanha, sem pressa.
+    const slow=status?.released||status?.payment_method==='boleto';
+    const delay=pendingPayment?(slow?60000:15000):20000;
+    // Página esquecida aberta: para de consultar sozinha depois de 30 min
+    // (cada consulta acorda o banco). Voltar à aba consulta de novo.
+    let stopAt=Date.now()+30*60000;
     async function checkStatus(){
       if(!active||requestInFlight||document.visibilityState==='hidden')return;
+      if(Date.now()>stopAt){
+        setAutoStatusError('Atualização automática pausada. Use o botão de consulta abaixo.');
+        return;
+      }
       requestInFlight=true;
       try{
         const result=await productionApi('status',token);
@@ -159,7 +167,10 @@ export default function PublicProductionCheckoutPage(){
     }
     const timer=setInterval(checkStatus,delay);
     function onVisible(){
-      if(document.visibilityState==='visible')void checkStatus();
+      if(document.visibilityState!=='visible')return;
+      stopAt=Date.now()+30*60000;
+      setAutoStatusError('');
+      void checkStatus();
     }
     document.addEventListener('visibilitychange',onVisible);
     return()=>{
@@ -192,7 +203,7 @@ export default function PublicProductionCheckoutPage(){
       }finally{
         if(active)setLoading(current=>current==='quote'?'':current);
       }
-    },250);
+    },600);
     return()=>{active=false;clearTimeout(timer);};
   },[token,itemsKey,step,catalog?.request_number,status?.status,submitLocked]);
   const publicGeneral=catalog?.mode==='general'&&catalog?.enabled&&

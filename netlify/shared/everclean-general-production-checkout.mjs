@@ -1,10 +1,11 @@
 import crypto from 'node:crypto';
+import {wakeSchedule} from './schedule-gate.mjs';
 import {getJson} from './everclean-bling.mjs';
 import {env} from './everclean-asaas.mjs';
 import {asaasProduction,asaasCustomer,safeInvoiceUrl} from './everclean-live-checkout.mjs';
 import {reserveCheckoutTx,linkPaymentTx} from './everclean-transactional-checkout.mjs';
 import {checkoutDb} from './everclean-transactional-checkout.mjs';
-import {readProducts,readClients,updateClients} from './catalog-store.mjs';
+import {readProducts,readClientById,updateClients} from './catalog-store.mjs';
 import {addressFromClient,addressIssues,isCompleteAddress,normalizeAddress} from '../../src/lib/address.js';
 import {billingTypeFor,changeablePaymentMethods,isPaymentMethod} from './payment-methods.mjs';
 import {updateJson} from './blob-update.mjs';
@@ -48,7 +49,10 @@ const productBling=p=>p.bling_product_id||
 // allowPaidView: link vencido continua abrindo SÓ para consulta quando já tem
 // pedido pago (acompanhamento, resumo e nota). Compras e trocas de pagamento
 // continuam bloqueadas, porque generalPaymentEnabled exige link válido.
-export async function getGeneralProductionContext(token,{allowPaidView=false}={}){
+// withProducts=false: consultas de andamento (status, PIX, boleto, nota) não
+// precisam da lista de produtos; ler a lista a cada consulta automática da
+// página do pedido transferia o catálogo inteiro do banco a cada 15 s.
+export async function getGeneralProductionContext(token,{allowPaidView=false,withProducts=true}={}){
   const text=trim(token);
   if(!/^[a-f0-9]{64}$/.test(text))return null;
   const digest=crypto.createHash('sha256').update(text).digest('hex');
@@ -71,11 +75,9 @@ export async function getGeneralProductionContext(token,{allowPaidView=false}={}
     }
     if(!paidView)throw fail('Este link expirou.',410);
   }
-  const [clients,products]=await Promise.all([
-    readClients(),readProducts()
+  const [customer,products]=await Promise.all([
+    readClientById(link.customer_id),withProducts?readProducts():Promise.resolve([])
   ]);
-  const customer=Array.isArray(clients)?
-    clients.find(c=>String(c.id)===String(link.customer_id)):null;
   if(!customer)throw fail('Cliente não localizado no catálogo.',404);
   return {link,customer,products:Array.isArray(products)?products:[],digest,token:text,paid_view:paidView};
 }
@@ -688,6 +690,8 @@ export async function createGeneralProductionPix(context,lines,options={}){
       await second.query('ROLLBACK').catch(()=>{});
       throw error;
     }finally{second.release();}
+    if(method==='boleto'&&boletoTerms(context.customer).enabled)
+      await wakeSchedule('bling-auto-export');
     // Cartão/link: pedir ao Asaas para devolver o cliente ao pedido depois de
     // pagar. Feito à parte (PUT idempotente) para nunca arriscar um segundo
     // POST; se o Asaas recusar o domínio, a cobrança segue normalmente.
@@ -863,6 +867,7 @@ export async function changeGeneralProductionPayment(context,requested){
       throw fail('O pedido mudou durante a troca. Atualize a página para ver a situação.',409);
     console.log('Ever Clean: forma de pagamento alterada',
       String(context.link.request_number),current,'->',method);
+    if(method==='boleto')await wakeSchedule('bling-auto-export');
     return {changed:true,payment_method:method,due_date:finalDue,return_configured:returnConfigured,
       invoice_url:safeInvoiceUrl(updated.invoiceUrl),
       boleto_url:method==='boleto'?safeInvoiceUrl(updated.bankSlipUrl):null};

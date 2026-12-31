@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import {wakeSchedule} from '../shared/schedule-gate.mjs';
 import {getStore} from '@netlify/blobs';
 import {reconcileProductionPaymentEvent,isProductionReference} from '../shared/everclean-production-payments.mjs';
 import {reconcileProductionDbEvent} from '../shared/everclean-transactional-checkout.mjs';
@@ -61,6 +62,9 @@ export default async function handler(request){
         throw new Error('Conciliação transacional pendente; solicitar reentrega do evento.');
       }
       entry.linked_to_catalog=reconciliation.matched===true;
+      // Pagamento de pedido do catálogo: a rotina do Bling confere na próxima
+      // rodada, sem esperar o intervalo de economia do banco.
+      if(entry.linked_to_catalog)await wakeSchedule('bling-auto-export');
       entry.mode=reconciliation.matched?'conciliacao_producao':'monitoramento';
       // Evento REAL, autenticado pelo token do webhook, ligado SOMENTE ao PIX piloto.
       // Não altera pedidos normais, estoque, Bling ou NF-e.
