@@ -36,6 +36,8 @@ const plain=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toL
 const nameOf=c=>text(c?.trade_name||c?.legal_name||c?.name||'Cliente',120);
 const pageUrl=token=>SITE_URL+'/pedido-producao/'+token;
 const pdfUrl=token=>SITE_URL+'/pdf-pedido/'+token;
+// O Atende baixa e manda como documento na conversa; se não der, a IA usa o link.
+const pdfFile=(token,number)=>({arquivos:[{url:pdfUrl(token),nome:'Pedido EC-'+number+' - Ever Clean.pdf'}]});
 const invoiceUrl=token=>SITE_URL+'/.netlify/functions/order-invoice?format=pdf&view=1&token='+token;
 const orderNumber=v=>text(v,20).toUpperCase().replace(/^EC-?/,'').replace(/^0+(?=\d)/,'');
 
@@ -227,7 +229,9 @@ async function enviarPedido(call){
   const token=String(link.url).split('/').pop();
   return {...base,pedido:'EC-'+link.checkout_number,situacao:'Registrado, falta escolher o pagamento',
     pdf_do_pedido:pdfUrl(token),pagina_do_pedido:pageUrl(token),formas_de_pagamento:paymentWays(identity.customer),
-    proximo_passo:'Envie o link do PDF, pergunte a forma de pagamento e use gerar_pagamento. O link vale 7 dias.'};
+    // Repetição do mesmo pedido não manda o PDF de novo.
+    ...(answer.created?pdfFile(token,link.checkout_number):{}),
+    proximo_passo:'Avise que o PDF do pedido está na conversa (ou mande o link, se ele não foi anexado), pergunte a forma de pagamento e use gerar_pagamento. O pedido vale 7 dias.'};
 }
 
 // --------------------------------------------------------------- pagamento
@@ -303,22 +307,23 @@ const loadRequests=async id=>(await checkoutDb().query(
   'LEFT JOIN everclean_private.checkout_orders o ON o.link_digest=l.token_digest '+
   "WHERE r.customer_id=$1 AND o.id IS NULL AND r.created_at>now()-interval '30 days' "+
   'ORDER BY r.created_at DESC LIMIT 5',[id])).rows;
-const requestView=r=>{
+const requestView=(r,sendPdf=false)=>{
   const open=r.token&&Date.parse(r.expires_at)>Date.now();
   return {pedido:r.checkout_number?'EC-'+r.checkout_number:r.request_number,data:day(r.created_at),valor:cents(r.amount_cents),
     situacao:r.status==='rejected'?'Recusado'+(r.review_note?': '+text(r.review_note,200):''):
       r.status!=='quoted'?'Com a equipe, para confirmar':r.token&&!open?'Venceu sem pagamento. Monte de novo.':'Falta escolher o pagamento',
-    ...(open?{pdf_do_pedido:pdfUrl(r.token),pagina_do_pedido:pageUrl(r.token)}:{})};
+    ...(open?{pdf_do_pedido:pdfUrl(r.token),pagina_do_pedido:pageUrl(r.token),...(sendPdf?pdfFile(r.token,r.checkout_number):{})}:{})};
 };
 async function verPedidos(call){
   const {id}=await identify(call);
   const [orders,requests]=await Promise.all([loadOrders(id,null,8),loadRequests(id)]);
   return {pedidos:orders.map(o=>({pedido:'EC-'+o.request_number,data:day(o.created_at),valor:cents(o.amount_cents),
     situacao:orderStatus(o),...(isOperational(o)?{entrega:FULFILLMENT_STAGES[normalizeStage(o.stage)]}:{})})),
-    ...(requests.length?{ainda_sem_cobranca:requests.map(requestView)}:{}),
+    ...(requests.length?{ainda_sem_cobranca:requests.map(r=>requestView(r))}:{}),
     ...(!orders.length&&!requests.length?{aviso:'Nenhum pedido pela plataforma neste cadastro.'}:{})};
 }
 async function acompanharPedido(call){
+  const sendPdf=call.dados?.enviar_pdf===true;
   const {id}=await identify(call),raw=text(call.dados?.pedido,20),number=orderNumber(raw);
   if(number&&!/^\d{1,10}$/.test(number)&&!/^SOL-\d+$/.test(number))throw say('Número de pedido inválido.');
   const [order]=/^SOL-/.test(number)?[]:await loadOrders(id,number||null,1);
@@ -326,7 +331,7 @@ async function acompanharPedido(call){
     const requests=await loadRequests(id);
     const found=number?requests.find(r=>[r.checkout_number,r.request_number].includes(number)):requests[0];
     if(!found)throw say(number?'Não achei esse pedido neste cadastro.':'Nenhum pedido neste cadastro.');
-    return requestView(found);
+    return requestView(found,sendPdf);
   }
   const operational=isOperational(order);
   const [events,invoices]=operational?await Promise.all([fulfillmentEventsFor(checkoutDb(),[order.id],6),
@@ -340,7 +345,9 @@ async function acompanharPedido(call){
       ...(order.public_note?{recado:text(order.public_note,240)}:{}),
       andamento:(events.get(order.id)||[]).map(e=>day(e.at)+' · '+e.label+(e.note?': '+e.note:'')),
       nota_fiscal:invoice?{numero:invoice.number,...(order.token?{pdf:invoiceUrl(order.token)}:{})}:'Ainda não emitida'}:{}),
-    ...(alive?{pdf_do_pedido:pdfUrl(order.token),pagina_do_pedido:pageUrl(order.token)}:{})};
+    ...(alive?{pdf_do_pedido:pdfUrl(order.token),pagina_do_pedido:pageUrl(order.token),
+      // Cancelado ou estornado não tem documento.
+      ...(sendPdf&&!['canceled','refunded','chargeback'].includes(order.state)?pdfFile(order.token,order.request_number):{})}:{})};
 }
 
 // ------------------------------------------------------------------ equipe
@@ -436,7 +443,7 @@ const TOOLS=[
   {nome:'enviar_pedido',quem:'todos',grava:true,run:enviarPedido,campos:obj({cliente:CLIENTE,itens:ITENS,observacoes:STR('Observações da pessoa, como horário ou local de entrega'),
     confirmado:{type:'boolean',description:'true só se a pessoa viu itens e total e disse que pode fechar'},
     autorizar_encomenda:{type:'boolean',description:'Só para a equipe: libera item sob encomenda sem nova análise'}},['itens','confirmado']),
-    descricao:'Registra o pedido na Ever Clean e devolve o número, o PDF e a página do pedido. Só use depois que a pessoa aprovar os itens e o total de montar_pedido. Ainda não gera cobrança.'},
+    descricao:'Registra o pedido na Ever Clean e manda o PDF dele na conversa. Devolve o número e a página do pedido. Só use depois que a pessoa aprovar os itens e o total de montar_pedido. Ainda não gera cobrança.'},
   {nome:'gerar_pagamento',quem:'todos',grava:true,run:gerarPagamento,campos:obj({cliente:CLIENTE,pedido:PEDIDO,
     forma:{type:'string',enum:['pix','cartao','boleto'],description:'Forma escolhida pela pessoa'},
     nota_fiscal:{type:'boolean',description:'true se ela pediu nota fiscal'},
@@ -444,7 +451,8 @@ const TOOLS=[
     descricao:'Gera o PIX, o boleto ou o link de cartão de um pedido já enviado, ou troca a forma de pagamento de um pedido ainda não pago. Boleto só para cliente liberado. Não cria cobrança duplicada: pode chamar de novo para recuperar o pagamento.'},
   {nome:'ver_pedidos',quem:'todos',grava:false,run:verPedidos,campos:obj({cliente:CLIENTE}),
     descricao:'Lista os pedidos recentes do cliente, com valor, pagamento e entrega. Use quando ele perguntar dos pedidos sem dizer qual.'},
-  {nome:'acompanhar_pedido',quem:'todos',grava:false,run:acompanharPedido,campos:obj({cliente:CLIENTE,pedido:PEDIDO}),
+  {nome:'acompanhar_pedido',quem:'todos',grava:false,run:acompanharPedido,campos:obj({cliente:CLIENTE,pedido:PEDIDO,
+    enviar_pdf:{type:'boolean',description:'true só quando a pessoa pedir o PDF do pedido agora. Ele vai como documento na conversa.'}}),
     descricao:'Situação completa de um pedido: pagamento, separação, entrega, recados da equipe, nota fiscal e PDF. Use para "cadê meu pedido", segunda via do PDF, nota fiscal ou confirmação de pagamento.'},
   {nome:'buscar_clientes',quem:'equipe',grava:false,run:buscarClientes,campos:obj({busca:STR('Parte do nome, CNPJ, CPF ou telefone')},['busca']),
     descricao:'Acha o cadastro de um cliente e devolve o id usado nas outras ferramentas. Use quando a equipe pedir orçamento, pedido, histórico ou situação de um cliente. Se houver mais de um parecido, pergunte qual.'},
