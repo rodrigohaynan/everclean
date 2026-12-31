@@ -857,10 +857,13 @@ export async function changeGeneralProductionPayment(context,requested){
       throw fail('O Asaas não confirmou a troca. Atualize a página antes de tentar de novo.',502);
     const finalDue=/^\d{4}-\d{2}-\d{2}$/.test(String(updated.dueDate||''))?updated.dueDate:dueDate;
     const saved=await db.query(
-      'UPDATE everclean_private.checkout_orders SET payment_method=$2,payment_due_date=$3::date,'+
+      // $2 aparece como valor da coluna e em comparações: sem o tipo explícito o
+      // PostgreSQL recusa a gravação ("inconsistent types") depois de o Asaas
+      // já ter sido alterado.
+      'UPDATE everclean_private.checkout_orders SET payment_method=$2::text,payment_due_date=$3::date,'+
       // Trocar para boleto (cliente autorizado) libera o pedido; liberado continua liberado.
-      "released_at=CASE WHEN $2='boleto' THEN coalesce(released_at,now()) ELSE released_at END,"+
-      "released_reason=CASE WHEN $2='boleto' THEN coalesce(released_reason,'"+RELEASE_BOLETO+"') ELSE released_reason END,"+
+      "released_at=CASE WHEN $2::text='boleto' THEN coalesce(released_at,now()) ELSE released_at END,"+
+      "released_reason=CASE WHEN $2::text='boleto' THEN coalesce(released_reason,'"+RELEASE_BOLETO+"') ELSE released_reason END,"+
       "updated_at=now() WHERE id=$1 AND state='payment_pending' AND payment_id=$4 RETURNING id",
       [order.id,method,finalDue,order.payment_id]);
     if(saved.rowCount!==1)
