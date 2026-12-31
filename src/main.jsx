@@ -8,6 +8,7 @@ import './mobile-nav.css';
 import './brand-theme.css';
 import './brand-fix.css';
 import './product-admin.css';
+import './dashboard.css';
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>

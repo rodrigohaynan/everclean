@@ -1,6 +1,6 @@
 import React from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
-import { BarChart3, Box, ClipboardList, Copy, DatabaseBackup, ExternalLink, Link2, LogOut, Package, Pencil, Plus, RefreshCw, Save, Search, ShoppingCart, Users, XCircle, ShieldCheck } from 'lucide-react';
+import { BarChart3, Box, ClipboardList, Copy, DatabaseBackup, ExternalLink, Link2, LogOut, Package, Pencil, Plus, RefreshCw, Save, Search, Send, ShoppingCart, Users, XCircle, ShieldCheck } from 'lucide-react';
 import { toast } from 'sonner';
 import { getTestToken, logoutTest, testApi } from '../lib/testApi.js';
 import OrderTracking from '../components/OrderTracking.jsx';
@@ -81,7 +81,7 @@ export default function AdminPage({section='dashboard'}){
   return <div className="layout">
     <aside className="sidebar"><Brand/><nav className="nav">{nav.map(item=>{const Icon=item.icon;return <NavLink key={item.path} to={item.path} end={item.end}><Icon size={18}/>{item.label}</NavLink>})}</nav><div className="sidebar-foot"><button className="btn" style={{width:'100%',background:'transparent',color:'#d8ebe8',justifyContent:'flex-start'}} onClick={logout}><LogOut size={17}/> Sair</button></div></aside>
     <main className="main"><header className="topbar"><Brand/><div className="topbar-actions"><span className="hide-mobile" style={{fontSize:12,color:'#6d7a80'}}>{session?.email}</span><button className="btn btn-white btn-sm" onClick={logout}><LogOut size={15}/> Sair</button></div></header><div className="content">
-      {section==='dashboard'&&<Dashboard {...props}/>} {section==='asaas'&&<AsaasDiagnostics navigate={navigate}/>} {section==='bling'&&<BlingPreparation {...props}/>} {section==='clients'&&<><SignupApprovalsPanel reload={props.reload} version={props.data}/><Clients {...props}/><CustomerPortalAdminPanel/></>} {section==='products'&&<Products {...props}/>} {section==='orders'&&<ProductionOrders/>} {section==='ordersHistory'&&<OrdersHistory {...props}/>} {section==='links'&&<Links {...props}/>} 
+      {section==='dashboard'&&<Dashboard {...props}/>} {section==='asaas'&&<AsaasDiagnostics navigate={navigate}/>} {section==='bling'&&<BlingPreparation {...props}/>} {section==='clients'&&<><Clients {...props} pending={<SignupApprovalsPanel reload={props.reload} version={props.data}/>}/><CustomerPortalAdminPanel/></>} {section==='products'&&<Products {...props}/>} {section==='orders'&&<ProductionOrders/>} {section==='ordersHistory'&&<OrdersHistory {...props}/>} {section==='links'&&<Links {...props}/>} 
     </div></main>
     <MobileNav/>
   </div>;
@@ -1646,7 +1646,7 @@ function BlingProductionReadiness({connected}){
 
 
 // Aviso no Painel quando há cadastros de clientes esperando aprovação.
-function PendingSignupsNotice({navigate}){
+function PendingSignupsNotice({navigate,showRequests=true}){
   const [signups,setSignups]=React.useState(0);
   const [requests,setRequests]=React.useState(0);
   React.useEffect(()=>{
@@ -1663,7 +1663,7 @@ function PendingSignupsNotice({navigate}){
     margin:'0 0 10px',padding:'13px 16px',borderRadius:14,border:'1px solid #f1dcc0',
     background:'#fff8ef',color:'#674d26',fontWeight:800,fontSize:14,cursor:'pointer',textAlign:'left'};
   return <>
-    {requests>0&&<button type="button" style={style} onClick={()=>navigate('/admin/pedidos')}>
+    {showRequests&&requests>0&&<button type="button" style={style} onClick={()=>navigate('/admin/pedidos')}>
       <span>{requests===1?'1 solicitação de pedido aguardando análise':requests+' solicitações de pedido aguardando análise'}</span>
       <span style={{whiteSpace:'nowrap'}}>Ver em Pedidos →</span></button>}
     {signups>0&&<button type="button" style={style} onClick={()=>navigate('/admin/clientes')}>
@@ -1672,28 +1672,179 @@ function PendingSignupsNotice({navigate}){
   </>;
 }
 
-function Dashboard({data,reload,navigate}){
-  const summary=data.financial_summary;
-  const received=data.links.filter(l=>l.status==='enviado').length;
-  const visible=data.products.filter(p=>p.catalog_visible!==false&&p.active!==false).length;
-  const currentTotal=data.orders.filter(o=>o.status!=='historico').reduce((sum,o)=>sum+Number(o.total_amount||0),0);
-  const heroAction=<><button className="btn btn-white" onClick={()=>navigate('/admin/links-pedido')}><Link2 size={16}/>Links de produção</button><button className="btn btn-white" onClick={()=>navigate('/admin/bling')}><ExternalLink size={16}/>Preparar integração Bling</button><button className="btn btn-white" onClick={()=>navigate('/admin/importar')}><DatabaseBackup size={16}/>{summary?'Atualizar backup':'Importar backup Bling'}</button></>;
-  return <><Hero eyebrow="CENTRAL EVER CLEAN • PRODUÇÃO" title="Painel Geral" text={summary?'Operação enriquecida com o backup do Bling e dados temporários do Netlify.':'Dados temporários hospedados no Netlify, sem dependência do Supabase.'} onRefresh={reload} action={heroAction}/><PendingSignupsNotice navigate={navigate}/>
-    <div className="grid-stats">
-      <button className="stat stat-link" onClick={()=>navigate('/admin/clientes')}><small>Clientes</small><strong>{summary?.clients_with_history??data.clients.length}</strong><span>{summary?'Com histórico de compras':'Abrir clientes →'}</span></button>
-      <button className="stat stat-link" onClick={()=>navigate('/admin/produtos')}><small>Produtos no catálogo</small><strong>{summary?.products_catalog_visible??visible}</strong><span>{summary?`${summary.products_active||data.products.length} ativos no cadastro`:'Abrir produtos →'}</span></button>
-      <button className="stat stat-link" onClick={()=>navigate('/admin/pedidos')}><small>{summary?'Faturamento 2026':'Pedidos recebidos'}</small><strong>{summary?money(summary.sales_2026_total):received}</strong><span>{summary?`${summary.sales_2026_orders||0} pedidos • ticket ${money(summary.sales_2026_average_ticket)}`:'Abrir pedidos →'}</span></button>
-      <button className="stat stat-link" onClick={()=>navigate('/admin/links-pedido')}><small>{summary?'A receber em aberto':'Valor conhecido'}</small><strong>{summary?money(summary.receivables_open):money(currentTotal)}</strong><span>{summary?`${summary.receivables_open_count||0} títulos`:'Abrir links →'}</span></button>
-    </div>
-    {summary?<div className="panel"><div className="panel-head"><h2>Resumo do backup • {summary.backup_date||'Bling'}</h2></div><div style={{padding:18}}><div className="detail-list"><div className="detail-item"><span>Histórico total de vendas</span><strong>{money(summary.historical_sales_total)}</strong></div><div className="detail-item"><span>Pedidos históricos</span><strong>{summary.historical_orders||0}</strong></div><div className="detail-item"><span>Contas a pagar em aberto</span><strong>{money(summary.payables_open)}</strong></div><div className="detail-item"><span>Pedidos recebidos pelo catálogo</span><strong>{received}</strong></div></div></div></div>
-    :<div className="panel"><div className="panel-head"><h2>Próximo passo</h2></div><div style={{padding:20,lineHeight:1.7,color:'#53656c'}}>Importe o backup do Bling para trazer clientes, produtos, histórico de pedidos e indicadores. O arquivo é processado no navegador e os dados não são publicados no GitHub.</div></div>}</>;
+// ---- Painel do dia -------------------------------------------------------
+// Mostra o que precisa de ação hoje, a partir dos pedidos reais (Neon), e não
+// dos dados antigos de testes. Cada cartão leva à lista já filtrada.
+const DAY=86400000;
+const campoGrandeToday=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Campo_Grande'}).format(new Date());
+const daysSince=value=>{const t=Date.parse(value||'');return Number.isFinite(t)?Math.floor((Date.now()-t)/DAY):null;};
+const daysLate=due=>{if(!/^\d{4}-\d{2}-\d{2}$/.test(String(due||'')))return 0;
+  return Math.round((Date.parse(campoGrandeToday()+'T12:00:00Z')-Date.parse(due+'T12:00:00Z'))/DAY);};
+const shortDate=v=>/^\d{4}-\d{2}-\d{2}$/.test(String(v||''))?v.split('-').reverse().join('/'):
+  (Number.isFinite(Date.parse(v||''))?new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeZone:'America/Campo_Grande'}).format(new Date(v)):'—');
+function whatsappUrl(phone,text){
+  const digits=String(phone||'').replace(/\D/g,'');
+  if(digits.length<10)return null;
+  return 'https://wa.me/'+(digits.startsWith('55')?digits:'55'+digits)+'?text='+encodeURIComponent(text);
+}
+const isOperational=o=>o.status==='paid'||o.released===true;
+const greeting=()=>{const h=Number(new Intl.DateTimeFormat('en-US',{timeZone:'America/Campo_Grande',hour:'numeric',hourCycle:'h23'}).format(new Date()));
+  return h<12?'Bom dia':h<18?'Boa tarde':'Boa noite';};
+
+function useAdminFetch(url,body){
+  const [state,setState]=React.useState({loading:true,data:null,error:''});
+  const key=url+JSON.stringify(body);
+  const load=React.useCallback(async()=>{
+    setState(s=>({...s,loading:true}));
+    try{
+      const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json',
+        Authorization:'Bearer '+getTestToken()},body:JSON.stringify(body)});
+      const payload=await response.json().catch(()=>null);
+      if(!response.ok||!payload?.ok)throw Error(payload?.message||'Não foi possível carregar.');
+      setState({loading:false,data:payload,error:''});
+    }catch(error){setState({loading:false,data:null,error:error.message});}
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[key]);
+  React.useEffect(()=>{load();},[load]);
+  return [state,load];
 }
 
-function Clients({data,reload}){
+function DashCard({label,value,hint,tone='',onClick}){
+  return <button type="button" className={'stat stat-link dash-card '+tone} onClick={onClick}>
+    <small>{label}</small><strong>{value}</strong><span>{hint}</span></button>;
+}
+
+function Dashboard({data,reload,navigate}){
+  const [ordersState,reloadOrders]=useAdminFetch('/.netlify/functions/asaas-production-orders',{action:'list'});
+  const [requestsState,reloadRequests]=useAdminFetch('/.netlify/functions/customer-portal',{action:'admin_requests'});
+  const orders=ordersState.data?.orders||[];
+  const requests=(requestsState.data?.requests||[]).filter(r=>['received','in_review'].includes(r.status));
+  const awaiting=orders.filter(o=>o.status==='payment_pending'&&!o.released);
+  const toHandle=orders.filter(o=>isOperational(o)&&normalizeStage(o.fulfillment_stage)!=='delivered');
+  const blingIssues=orders.filter(o=>isOperational(o)&&!o.bling_export_confirmed);
+  const overdue=orders.filter(o=>o.status==='payment_pending'&&o.payment_method==='boleto'&&daysLate(o.payment_due_date)>0)
+    .sort((a,b)=>daysLate(b.payment_due_date)-daysLate(a.payment_due_date));
+  const month=campoGrandeToday().slice(0,7);
+  const monthOrders=orders.filter(o=>isOperational(o)&&
+    new Intl.DateTimeFormat('en-CA',{timeZone:'America/Campo_Grande'}).format(new Date(o.paid_at||o.released_at||o.created_at)).startsWith(month));
+  const monthTotal=monthOrders.reduce((t,o)=>t+Number(o.amount||0),0);
+  // Recompra: clientes que compravam e estão há 30–180 dias sem comprar.
+  const rebuy=data.clients.map(c=>({...c,idle:daysSince(c.last_order_at)}))
+    .filter(c=>c.idle!==null&&c.idle>=30&&c.idle<=180&&Number(c.order_count||0)>=2)
+    .sort((a,b)=>Number(b.historical_revenue||0)-Number(a.historical_revenue||0)).slice(0,8);
+  const missingPhotos=data.products.filter(p=>p.active!==false&&p.catalog_visible!==false&&!String(p.image_url||'').trim()).length;
+  const refresh=()=>{reload();reloadOrders();reloadRequests();};
+  const loading=ordersState.loading&&!ordersState.data;
+  const dateLabel=new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Campo_Grande',weekday:'long',day:'numeric',month:'long'}).format(new Date());
+
+  return <>
+    <section className="hero dash-hero">
+      <div><span className="eyebrow">{dateLabel}</span><h1>{greeting()}, Ever Clean</h1>
+        <p>O que precisa de atenção hoje, com os pedidos reais da loja.</p></div>
+      <div className="dash-hero-actions">
+        <button className="btn btn-primary dash-cta" onClick={()=>navigate('/admin/clientes')}><Link2 size={16}/>Novo pedido para cliente</button>
+        <button className="btn btn-white" onClick={refresh}><RefreshCw size={16}/>Atualizar</button>
+      </div>
+    </section>
+    <PendingSignupsNotice navigate={navigate} showRequests={false}/>
+    {ordersState.error&&<p className="form-error">Pedidos: {ordersState.error}</p>}
+    <div className="grid-stats dash-grid">
+      <DashCard label="Solicitações para analisar" value={requestsState.loading&&!requestsState.data?'…':requests.length}
+        hint={requests.length?'Responder com orçamento →':'Nenhuma pendente'} tone={requests.length?'warn':''}
+        onClick={()=>navigate('/admin/pedidos')}/>
+      <DashCard label="Aguardando pagamento" value={loading?'…':awaiting.length}
+        hint={money(awaiting.reduce((t,o)=>t+Number(o.amount||0),0))+' em aberto →'}
+        onClick={()=>navigate('/admin/pedidos?filtro=payment')}/>
+      <DashCard label="Para separar e entregar" value={loading?'…':toHandle.length}
+        hint={blingIssues.length?blingIssues.length+' com pendência no Bling →':'Ver andamento →'} tone={blingIssues.length?'warn':''}
+        onClick={()=>navigate('/admin/pedidos?filtro=fulfillment')}/>
+      <DashCard label="Vendas do mês" value={loading?'…':money(monthTotal)}
+        hint={monthOrders.length+(monthOrders.length===1?' pedido':' pedidos')+' confirmados →'}
+        onClick={()=>navigate('/admin/pedidos?filtro=paid')}/>
+    </div>
+
+    <div className="dash-columns">
+      <section className="panel">
+        <div className="panel-head"><div><h2>Boletos vencidos</h2>
+          <p className="muted dash-sub">Clientes com boleto a prazo em atraso.</p></div>
+          <span className={'badge '+(overdue.length?'red':'green')}>{overdue.length?overdue.length+' em atraso':'Tudo em dia'}</span></div>
+        {overdue.length?<div className="dash-list">{overdue.slice(0,8).map(o=>{
+          const late=daysLate(o.payment_due_date);
+          const wa=whatsappUrl(o.customer_phone,'Olá! Tudo bem? Passando para lembrar do boleto do pedido EC-'+o.request_number+
+            ' ('+money(o.amount)+'), vencido em '+shortDate(o.payment_due_date)+'. Se já pagou, pode desconsiderar. Obrigado!');
+          return <div className="dash-row" key={o.request_number}>
+            <div className="dash-row-main"><strong>{o.customer_name}</strong>
+              <span className="muted">EC-{o.request_number} · venceu {shortDate(o.payment_due_date)} · <b className="dash-late">{late} {late===1?'dia':'dias'}</b></span></div>
+            <strong className="dash-amount">{money(o.amount)}</strong>
+            {wa?<a className="btn btn-soft btn-sm" href={wa} target="_blank" rel="noopener noreferrer"><Send size={14}/>Cobrar</a>:
+              <span className="muted dash-nophone">Sem WhatsApp</span>}
+          </div>;})}</div>:
+          <div className="empty dash-empty">{loading?'Consultando pedidos…':'Nenhum boleto vencido.'}</div>}
+      </section>
+
+      <section className="panel">
+        <div className="panel-head"><div><h2>Clientes para recompra</h2>
+          <p className="muted dash-sub">Compravam com frequência e estão há 30 dias ou mais sem pedir.</p></div>
+          <button className="btn btn-white btn-sm" onClick={()=>navigate('/admin/clientes?filtro=recompra')}>Ver todos</button></div>
+        {rebuy.length?<div className="dash-list">{rebuy.map(c=>{
+          const wa=whatsappUrl(c.phone,'Olá! Aqui é da Ever Clean. Faz um tempinho desde o último pedido — precisa repor algum produto de limpeza? Posso te mandar o catálogo atualizado.');
+          return <div className="dash-row" key={c.id}>
+            <div className="dash-row-main"><strong>{c.trade_name||c.legal_name}</strong>
+              <span className="muted">Última compra há {c.idle} dias · {c.order_count} pedidos · {money(c.historical_revenue)}</span></div>
+            {wa?<a className="btn btn-soft btn-sm" href={wa} target="_blank" rel="noopener noreferrer"><Send size={14}/>Chamar</a>:
+              <span className="muted dash-nophone">Sem WhatsApp</span>}
+          </div>;})}</div>:
+          <div className="empty dash-empty">Nenhum cliente parado entre 30 e 180 dias.</div>}
+      </section>
+    </div>
+
+    {blingIssues.some(o=>o.bling_issue)&&<section className="panel">
+      <div className="panel-head"><div><h2>Pedidos com pendência no Bling</h2>
+        <p className="muted dash-sub">A rotina automática tentou enviar e encontrou um problema no cadastro.</p></div>
+        <button className="btn btn-white btn-sm" onClick={()=>navigate('/admin/pedidos?filtro=bling')}>Abrir pedidos</button></div>
+      <div className="dash-list">{blingIssues.filter(o=>o.bling_issue).slice(0,6).map(o=><div className="dash-row" key={o.request_number}>
+        <div className="dash-row-main"><strong>EC-{o.request_number} · {o.customer_name}</strong>
+          <span className="muted">{(o.bling_issue.issues||[])[0]||'Conferência pendente.'}</span></div>
+        <strong className="dash-amount">{money(o.amount)}</strong></div>)}</div>
+    </section>}
+
+    <section className="panel dash-tools">
+      <div className="panel-head"><h2>Atalhos</h2></div>
+      <div className="dash-tool-grid">
+        <button type="button" onClick={()=>navigate('/admin/produtos')}><Package size={18}/><span><strong>Produtos</strong>{missingPhotos?missingPhotos+' sem foto no catálogo':'Catálogo com fotos'}</span></button>
+        <button type="button" onClick={()=>navigate('/admin/links-pedido')}><Link2 size={18}/><span><strong>Links de pedido</strong>Links enviados aos clientes</span></button>
+        <button type="button" onClick={()=>navigate('/admin/bling')}><ExternalLink size={18}/><span><strong>Integração Bling</strong>Estoque, fotos, preços e pedidos</span></button>
+        <button type="button" onClick={()=>navigate('/admin/importar')}><DatabaseBackup size={18}/><span><strong>Backup do Bling</strong>Importar histórico de clientes</span></button>
+      </div>
+    </section>
+  </>;
+}
+
+const CLIENT_SEGMENTS=[
+  {key:'all',label:'Todos',help:'Todos os clientes',test:()=>true},
+  {key:'rebuy',label:'Recompra',help:'Compraram 2 ou mais vezes e estão de 30 a 180 dias sem pedir',
+    test:c=>{const d=daysSince(c.last_order_at);return d!==null&&d>=30&&d<=180&&Number(c.order_count||0)>=2;}},
+  {key:'inactive',label:'Inativos',help:'Mais de 180 dias sem comprar',test:c=>{const d=daysSince(c.last_order_at);return d!==null&&d>180;}},
+  {key:'recent',label:'Compraram em 30 dias',help:'Última compra nos últimos 30 dias',test:c=>{const d=daysSince(c.last_order_at);return d!==null&&d<30;}},
+  {key:'never',label:'Sem compras',help:'Nenhuma compra registrada',test:c=>!c.last_order_at&&!Number(c.order_count||0)},
+  {key:'boleto',label:'Boleto liberado',help:'Clientes com boleto a prazo',test:c=>c.allow_boleto===true},
+];
+
+function Clients({data,reload,pending=null}){
   const [search,setSearch]=React.useState('');
   const [edit,setEdit]=React.useState(null);
   const [busy,setBusy]=React.useState('');
-  const rows=data.clients.filter(c=>`${c.trade_name||''} ${c.legal_name||''} ${c.document||''} ${c.city||''} ${c.email||''}`.toLowerCase().includes(search.toLowerCase()));
+  // Filtros do dia a dia (CRM): quem chamar para recompra, quem sumiu etc.
+  const [segment,setSegment]=React.useState(()=>{
+    const raw=new URLSearchParams(window.location.search).get('filtro');
+    const value=raw==='recompra'?'rebuy':raw;
+    return CLIENT_SEGMENTS.some(x=>x.key===value)?value:'all';
+  });
+  const matchesSearch=c=>`${c.trade_name||''} ${c.legal_name||''} ${c.document||''} ${c.city||''} ${c.email||''} ${c.phone||''}`.toLowerCase().includes(search.toLowerCase());
+  const counts=Object.fromEntries(CLIENT_SEGMENTS.map(x=>[x.key,data.clients.filter(x.test).length]));
+  const rows=data.clients.filter(c=>matchesSearch(c)&&CLIENT_SEGMENTS.find(x=>x.key===segment).test(c))
+    .sort(segment==='rebuy'||segment==='inactive'?
+      (a,b)=>Number(b.historical_revenue||0)-Number(a.historical_revenue||0):()=>0);
   // Abre a edição do cliente (toque na linha, no botão "Editar" ou no lápis).
   function openEdit(c){setEdit({...c,trade_name:c.trade_name||c.legal_name||'',
     payment_terms:c.allow_boleto&&!c.payment_terms?'Boleto 30 dias':c.payment_terms});}
@@ -1722,7 +1873,7 @@ function Clients({data,reload}){
     }catch(error){toast.error(error?.message||'Falha ao gerar link de produção.');}
     finally{setBusy('');}
   }
-  return <><Hero eyebrow="CLIENTES • PRODUÇÃO" title="Clientes" text="Cadastre clientes e gere links exclusivos para pagamentos PIX reais. O cliente confirma antes de criar a cobrança." onRefresh={reload} action={<button className="btn btn-white" onClick={()=>setEdit({trade_name:'',legal_name:'',document:'',phone:'',email:'',invoice_email:'',city:'Campo Grande/MS',allow_boleto:false,payment_terms:'',credit_limit:0})}><Plus size={16}/>Novo cliente</button>}/><div className="panel"><div className="panel-head"><div style={{position:'relative'}}><Search size={16} style={{position:'absolute',left:12,top:13,color:'#819096'}}/><input className="search" style={{paddingLeft:36}} value={search} onChange={e=>setSearch(e.target.value)} placeholder="Buscar cliente..."/></div><p className="muted" style={{fontSize:12,margin:'8px 0 0'}}>Toque em um cliente para editar dados, endereço e liberar boleto a prazo.</p></div><div className="table-wrap"><table className="table"><thead><tr><th>Cliente</th><th>Última compra</th><th>Histórico</th><th>Pagamento</th><th>Cidade</th><th style={{textAlign:'right'}}>Ações</th></tr></thead><tbody>{rows.map(c=><tr key={c.id} onClick={e=>{if(!e.target.closest('button,a'))openEdit(c);}} style={{cursor:'pointer'}} title="Toque para editar o cliente"><td><strong>{c.trade_name||c.legal_name||'Cliente sem nome'}</strong><div className="muted" style={{fontSize:11}}>{c.trade_name&&c.legal_name&&c.legal_name!==c.trade_name?c.legal_name:(c.document||c.email||'—')}</div><button type="button" className="btn btn-white btn-sm" style={{marginTop:6,padding:'4px 9px',fontSize:11}} onClick={()=>openEdit(c)}><Pencil size={13}/>Editar</button></td><td>{c.last_order_at?fmtDate(c.last_order_at):'—'}</td><td><strong>{c.order_count||0} pedidos</strong><div className="muted" style={{fontSize:11}}>{c.historical_revenue!=null?money(c.historical_revenue):'Sem histórico'}</div></td><td><span className={`badge ${c.allow_boleto?'green':'orange'}`}>{c.allow_boleto?'Boleto liberado':'À vista'}</span><div className="muted" style={{fontSize:11,marginTop:4}}>{c.preferred_payment_method==='boleto'?'Preferência: boleto':'Preferência: PIX'}</div></td><td>{c.city||'—'}</td><td><div className="actions"><button className="icon-btn" title="Editar" onClick={()=>openEdit(c)}><Pencil size={15}/></button><button className="btn btn-primary btn-sm" disabled={busy===c.id} onClick={()=>generate(c)}><Link2 size={14}/>{busy===c.id?'Gerando...':'Gerar link'}</button></div></td></tr>)}</tbody></table>{!rows.length&&<div className="empty">Nenhum cliente encontrado.</div>}</div></div>{edit&&<ClientModal value={edit} setValue={setEdit} onClose={()=>setEdit(null)} onSave={save} saving={busy==='save'}/>}</>;
+  return <><Hero eyebrow="CLIENTES" title="Clientes" text="Cadastro, histórico de compras e condição de pagamento. Use os filtros para achar quem chamar para recompra." onRefresh={reload} action={<button className="btn btn-white" onClick={()=>setEdit({trade_name:'',legal_name:'',document:'',phone:'',email:'',invoice_email:'',city:'Campo Grande/MS',allow_boleto:false,payment_terms:'',credit_limit:0})}><Plus size={16}/>Novo cliente</button>}/>{pending}<div className="panel"><div className="panel-head client-head"><div style={{position:'relative'}}><Search size={16} style={{position:'absolute',left:12,top:13,color:'#819096'}}/><input className="search" style={{paddingLeft:36}} value={search} onChange={e=>setSearch(e.target.value)} placeholder="Buscar cliente..."/></div><div className="filter-row client-segments" role="group" aria-label="Filtrar clientes">{CLIENT_SEGMENTS.map(x=><button type="button" key={x.key} className={'chip'+(segment===x.key?' active':'')} aria-pressed={segment===x.key} title={x.help} onClick={()=>setSegment(x.key)}>{x.label} <span className="chip-count">{counts[x.key]}</span></button>)}</div><p className="muted" style={{fontSize:12,margin:'2px 0 0'}}>Toque em um cliente para editar dados, endereço e liberar boleto a prazo.</p></div><div className="table-wrap"><table className="table"><thead><tr><th>Cliente</th><th>Última compra</th><th>Histórico</th><th>Pagamento</th><th>Cidade</th><th style={{textAlign:'right'}}>Ações</th></tr></thead><tbody>{rows.map(c=><tr key={c.id} onClick={e=>{if(!e.target.closest('button,a'))openEdit(c);}} style={{cursor:'pointer'}} title="Toque para editar o cliente"><td><strong>{c.trade_name||c.legal_name||'Cliente sem nome'}</strong><div className="muted" style={{fontSize:11}}>{c.trade_name&&c.legal_name&&c.legal_name!==c.trade_name?c.legal_name:(c.document||c.email||'—')}</div><button type="button" className="btn btn-white btn-sm" style={{marginTop:6,padding:'4px 9px',fontSize:11}} onClick={()=>openEdit(c)}><Pencil size={13}/>Editar</button></td><td>{c.last_order_at?<>{shortDate(c.last_order_at)}<div className="muted" style={{fontSize:11}}>há {daysSince(c.last_order_at)} dias</div></>:'—'}</td><td><strong>{c.order_count||0} {Number(c.order_count)===1?'pedido':'pedidos'}</strong><div className="muted" style={{fontSize:11}}>{c.historical_revenue!=null?money(c.historical_revenue):'Sem histórico'}</div></td><td><span className={`badge ${c.allow_boleto?'green':'orange'}`}>{c.allow_boleto?'Boleto liberado':'À vista'}</span><div className="muted" style={{fontSize:11,marginTop:4}}>{c.preferred_payment_method==='boleto'?'Preferência: boleto':'Preferência: PIX'}</div></td><td>{c.city||'—'}</td><td><div className="actions">{whatsappUrl(c.phone,'Olá! Aqui é da Ever Clean.')&&<a className="icon-btn" title="Conversar no WhatsApp" href={whatsappUrl(c.phone,'Olá! Aqui é da Ever Clean.')} target="_blank" rel="noopener noreferrer"><Send size={15}/></a>}<button className="icon-btn" title="Editar" onClick={()=>openEdit(c)}><Pencil size={15}/></button><button className="btn btn-primary btn-sm" disabled={busy===c.id} onClick={()=>generate(c)}><Link2 size={14}/>{busy===c.id?'Gerando...':'Gerar link'}</button></div></td></tr>)}</tbody></table>{!rows.length&&<div className="empty">Nenhum cliente encontrado.</div>}</div></div>{edit&&<ClientModal value={edit} setValue={setEdit} onClose={()=>setEdit(null)} onSave={save} saving={busy==='save'}/>}</>;
 }
 
 function ClientModal({value,setValue,onClose,onSave,saving}){return <div className="modal-backdrop"><div className="modal"><div className="modal-head"><h3>{value.id?'Editar cliente':'Novo cliente'}</h3><button className="icon-btn" onClick={onClose}><XCircle size={17}/></button></div><div className="modal-body">
@@ -2342,7 +2493,11 @@ function ProductionOrdersPanel(){
   }
 
   // Acompanhamento logístico manual: limitado a pedidos pagos e conciliados no Bling.
-  const [productionFilter,setProductionFilter]=React.useState('todos');
+  // O painel do dia abre a lista já filtrada (/admin/pedidos?filtro=payment).
+  const [productionFilter,setProductionFilter]=React.useState(()=>{
+    const value=new URLSearchParams(window.location.search).get('filtro');
+    return ['paid','stock','bling','payment','fulfillment','delivered','in_delivery'].includes(value)?value:'todos';
+  });
   const [productionSearch,setProductionSearch]=React.useState('');
   const [productionPage,setProductionPage]=React.useState(1);
   const productionListRef=React.useRef(null);
@@ -2390,7 +2545,7 @@ function ProductionOrdersPanel(){
       <div>
         <h2>Pedidos e acompanhamento</h2>
         <p className="muted" style={{fontSize:12,marginTop:6}}>
-          Pagamentos e Bling conciliados automaticamente. Separação e entrega são atualizadas manualmente. A nota fiscal é emitida no Bling e aparece aqui e para o cliente em até 10 minutos.
+          Pagamentos e Bling conciliados automaticamente. Separação e entrega são atualizadas manualmente. A nota fiscal é emitida no Bling e aparece aqui e para o cliente em até 30 minutos (horário comercial).
         </p>
       </div>
       <button className="btn btn-white btn-sm" onClick={load} disabled={loading}>
@@ -2493,7 +2648,7 @@ function ProductionOrdersPanel(){
               {isLive(o)&&!o.bling_export_confirmed&&o.bling_issue?.issues?.length>0&&
                 <div style={{fontSize:11,color:'#9c3d2e',overflowWrap:'anywhere',marginTop:2}}>
                   {o.bling_issue.issues.join(' ')}
-                  <span className="muted"> · nova tentativa automática a cada 5 min</span>
+                  <span className="muted"> · nova tentativa automática em até 30 min (horário comercial)</span>
                 </div>}
               {o.bling_export_confirmed&&
                 <div className="muted" style={{fontSize:11,overflowWrap:'anywhere'}}>
@@ -2666,7 +2821,11 @@ function ProductionOrdersPanel(){
         </button>
       </div>}
     </div>
-    <ProductionAutomationQueue/>
+    {/* Ferramentas de auditoria/homologação: fora do caminho do dia a dia. */}
+    <details className="tech-tools">
+      <summary>Ferramentas técnicas (auditoria, homologação e suporte)</summary>
+      <ProductionAutomationQueue/>
+    </details>
     {rows.some(o=>o.request_number==='HOMOLOG-01'&&isLive(o))&&
       <div style={{padding:16,borderTop:'1px solid #e0e9e5'}}>
         <h3 style={{fontSize:15}}>Conferir HOMOLOG-01 antes do Bling</h3>
