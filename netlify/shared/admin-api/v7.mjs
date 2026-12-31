@@ -118,6 +118,16 @@ export default async function handler(request,context) {
   if (action === 'submit_order') {
     return json({ok:false,message:'Use a finalização com pagamento integrado ao Asaas.'},409);
   }
+  // Catálogo do link antigo é público: confere o link (no Blobs) ANTES de
+  // qualquer leitura do banco. Sem isso, qualquer requisição com um link
+  // inventado lia todos os produtos e clientes e gastava a cota do banco.
+  if (action === 'catalog') {
+    const token = String(body?.token || '');
+    if (!/^[A-Za-z0-9_-]{8,250}$/.test(token)) return json({ok:false,message:'Link inválido.'},404);
+    const links = await getJson('data/links',[]).catch(()=>null);
+    if (!Array.isArray(links) || !links.some(l => String(l?.token||'') === token))
+      return json({ok:false,message:'Link inválido.'},404);
+  }
   if (action === 'change_payment_method') return changePaymentMethod(body);
   if (action === 'repair_checkout') return repairLegacyCheckout(body);
 
